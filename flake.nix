@@ -44,9 +44,9 @@
           pycocotools
           # bbox-visualizer - install via pip
           # strenum - install via pip
-          hydra-core
+          # hydra-core - install via pip (pydevd build failures on macOS)
           einops
-          torchdata
+          # torchdata - install via pip (pyarrow build failures on macOS)
           tqdm
           numba
           h5py
@@ -197,6 +197,157 @@
             hardware.num_workers.eval=$EVAL_WORKERS
         '';
 
+        # Download script for datasets and checkpoints
+        download-script = pkgs.writeShellScriptBin "s5-download-data" ''
+          set -e
+
+          # Default values
+          DATA_ROOT=''${DATA_ROOT:-$PWD/data}
+          DOWNLOAD_GEN4=''${DOWNLOAD_GEN4:-1}
+          DOWNLOAD_GEN1=''${DOWNLOAD_GEN1:-0}
+          DOWNLOAD_CHECKPOINTS=''${DOWNLOAD_CHECKPOINTS:-1}
+
+          echo "========================================="
+          echo "S5-ViT Dataset & Checkpoint Downloader"
+          echo "========================================="
+          echo "Download location: $DATA_ROOT"
+          echo ""
+          echo "Downloads planned:"
+          [ "$DOWNLOAD_GEN4" = "1" ] && echo "  ✓ Gen4 dataset (~15 GB)"
+          [ "$DOWNLOAD_GEN1" = "1" ] && echo "  ✓ Gen1 dataset (~8 GB)"
+          [ "$DOWNLOAD_CHECKPOINTS" = "1" ] && echo "  ✓ Pre-trained checkpoints (~500 MB)"
+          echo ""
+          echo "Environment variables (optional):"
+          echo "  DATA_ROOT=/path/to/data  (default: ./data)"
+          echo "  DOWNLOAD_GEN4=1|0        (default: 1)"
+          echo "  DOWNLOAD_GEN1=1|0        (default: 0)"
+          echo "  DOWNLOAD_CHECKPOINTS=1|0 (default: 1)"
+          echo ""
+          read -p "Continue with download? [y/N] " -n 1 -r
+          echo
+          if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            echo "Download cancelled."
+            exit 0
+          fi
+
+          # Create directory structure
+          mkdir -p "$DATA_ROOT"
+          cd "$DATA_ROOT"
+
+          # Download Gen4
+          if [ "$DOWNLOAD_GEN4" = "1" ]; then
+            echo ""
+            echo "========================================="
+            echo "Downloading Gen4 dataset..."
+            echo "========================================="
+            if [ -d "gen4" ]; then
+              echo "⚠️  Gen4 directory already exists. Skipping download."
+            else
+              ${pkgs.curl}/bin/curl -L -o gen4.tar \
+                --progress-bar \
+                "https://download.ifi.uzh.ch/rpg/RVT/datasets/preprocessed/gen4.tar"
+
+              echo "Unpacking Gen4 dataset..."
+              ${pkgs.gnutar}/bin/tar -xf gen4.tar
+              rm gen4.tar
+              echo "✓ Gen4 dataset ready at: $DATA_ROOT/gen4"
+            fi
+          fi
+
+          # Download Gen1
+          if [ "$DOWNLOAD_GEN1" = "1" ]; then
+            echo ""
+            echo "========================================="
+            echo "Downloading Gen1 dataset..."
+            echo "========================================="
+            if [ -d "gen1" ]; then
+              echo "⚠️  Gen1 directory already exists. Skipping download."
+            else
+              ${pkgs.curl}/bin/curl -L -o gen1.tar \
+                --progress-bar \
+                "https://download.ifi.uzh.ch/rpg/RVT/datasets/preprocessed/gen1.tar"
+
+              echo "Unpacking Gen1 dataset..."
+              ${pkgs.gnutar}/bin/tar -xf gen1.tar
+              rm gen1.tar
+              echo "✓ Gen1 dataset ready at: $DATA_ROOT/gen1"
+            fi
+          fi
+
+          # Download checkpoints
+          if [ "$DOWNLOAD_CHECKPOINTS" = "1" ]; then
+            echo ""
+            echo "========================================="
+            echo "Downloading pre-trained checkpoints..."
+            echo "========================================="
+            mkdir -p checkpoints
+            cd checkpoints
+
+            # Download the main checkpoint files
+            CHECKPOINT_BASE="https://download.ifi.uzh.ch/rpg/CVPR24_Zubic"
+
+            # Gen4 small model
+            if [ ! -f "gen4_small.ckpt" ]; then
+              echo "Downloading gen4_small.ckpt..."
+              ${pkgs.curl}/bin/curl -L -o gen4_small.ckpt \
+                --progress-bar \
+                "$CHECKPOINT_BASE/gen4_small.ckpt" || echo "⚠️  gen4_small.ckpt not found at URL"
+            fi
+
+            # Gen4 base model
+            if [ ! -f "gen4_base.ckpt" ]; then
+              echo "Downloading gen4_base.ckpt..."
+              ${pkgs.curl}/bin/curl -L -o gen4_base.ckpt \
+                --progress-bar \
+                "$CHECKPOINT_BASE/gen4_base.ckpt" || echo "⚠️  gen4_base.ckpt not found at URL"
+            fi
+
+            # Gen1 small model
+            if [ ! -f "gen1_small.ckpt" ]; then
+              echo "Downloading gen1_small.ckpt..."
+              ${pkgs.curl}/bin/curl -L -o gen1_small.ckpt \
+                --progress-bar \
+                "$CHECKPOINT_BASE/gen1_small.ckpt" || echo "⚠️  gen1_small.ckpt not found at URL"
+            fi
+
+            # Gen1 base model
+            if [ ! -f "gen1_base.ckpt" ]; then
+              echo "Downloading gen1_base.ckpt..."
+              ${pkgs.curl}/bin/curl -L -o gen1_base.ckpt \
+                --progress-bar \
+                "$CHECKPOINT_BASE/gen1_base.ckpt" || echo "⚠️  gen1_base.ckpt not found at URL"
+            fi
+
+            cd ..
+            echo "✓ Checkpoints ready at: $DATA_ROOT/checkpoints"
+          fi
+
+          echo ""
+          echo "========================================="
+          echo "Download complete!"
+          echo "========================================="
+          echo "Data location: $DATA_ROOT"
+          echo ""
+          echo "Directory structure:"
+          ${pkgs.tree}/bin/tree -L 2 -d "$DATA_ROOT" 2>/dev/null || ${pkgs.findutils}/bin/find "$DATA_ROOT" -maxdepth 2 -type d
+          echo ""
+          echo "Next steps:"
+          echo ""
+          if [ "$DOWNLOAD_GEN4" = "1" ]; then
+            echo "Run Gen4 evaluation:"
+            echo "  DATA_DIR=$DATA_ROOT/gen4 CKPT_PATH=$DATA_ROOT/checkpoints/gen4_small.ckpt s5-evaluate"
+            echo ""
+          fi
+          if [ "$DOWNLOAD_GEN1" = "1" ]; then
+            echo "Run Gen1 evaluation:"
+            echo "  DATA_DIR=$DATA_ROOT/gen1 CKPT_PATH=$DATA_ROOT/checkpoints/gen1_small.ckpt DATASET=gen1 s5-evaluate"
+            echo ""
+          fi
+          echo "Or start training:"
+          echo "  DATA_DIR=$DATA_ROOT/gen4 s5-train"
+          echo "========================================="
+        '';
+
         # Info script for setup instructions
         info-script = pkgs.writeShellScriptBin "s5-info" ''
           echo "========================================="
@@ -218,6 +369,7 @@
           echo ""
           ''}
           echo "Available commands:"
+          echo "  nix run .#dl-data   - Download datasets and checkpoints"
           echo "  nix run .#evaluate  - Run model evaluation"
           echo "  nix run .#train     - Run model training"
           echo "  nix run .#info      - Show this help message"
@@ -225,17 +377,18 @@
           echo ""
           echo "Quick Start:"
           echo ""
-          echo "1. Download datasets and checkpoints:"
+          echo "1. Download datasets and checkpoints (automatic):"
+          echo "   nix run .#dl-data"
+          echo ""
+          echo "   Or manually download from:"
           echo "   Gen1:  https://download.ifi.uzh.ch/rpg/RVT/datasets/preprocessed/gen1.tar"
           echo "   Gen4:  https://download.ifi.uzh.ch/rpg/RVT/datasets/preprocessed/gen4.tar"
+          echo "   Checkpoints: https://download.ifi.uzh.ch/rpg/CVPR24_Zubic/"
           echo ""
-          echo "2. Download pre-trained checkpoints:"
-          echo "   https://download.ifi.uzh.ch/rpg/CVPR24_Zubic/"
-          echo ""
-          echo "3. Run evaluation:"
+          echo "2. Run evaluation:"
           echo "   DATA_DIR=/path/to/gen4 CKPT_PATH=/path/to/gen4_small.ckpt nix run .#evaluate"
           echo ""
-          echo "4. Run training:"
+          echo "3. Run training:"
           echo "   DATA_DIR=/path/to/gen4 nix run .#train"
           echo ""
           echo "Environment variables for evaluation:"
@@ -270,6 +423,10 @@
             type = "app";
             program = "${train-script}/bin/s5-train";
           };
+          dl-data = {
+            type = "app";
+            program = "${download-script}/bin/s5-download-data";
+          };
           info = {
             type = "app";
             program = "${info-script}/bin/s5-info";
@@ -289,6 +446,7 @@
             python
             evaluate-script
             train-script
+            download-script
             info-script
           ] ++ python-packages
             # Only include CUDA toolkit on Linux
@@ -298,11 +456,11 @@
             # Add the project and RVT sub-directory to PYTHONPATH to help with imports
             export PYTHONPATH=${pythonPath}:$PYTHONPATH
 
-            # Install pip packages that aren't in nixpkgs
+            # Install pip packages that aren't in nixpkgs or have build issues on macOS
             # Only install if not already present
             if ! python -c "import bbox_visualizer" 2>/dev/null; then
               echo "Installing missing pip packages..."
-              pip install --quiet --no-warn-script-location wandb plotly bbox-visualizer StrEnum lovely-tensors pykeops 2>/dev/null || true
+              pip install --quiet --no-warn-script-location wandb plotly bbox-visualizer StrEnum lovely-tensors pykeops torchdata hydra-core 2>/dev/null || true
             fi
 
             echo "========================================="
@@ -321,9 +479,10 @@
             echo ""
 
             echo "Available commands:"
-            echo "  s5-evaluate  - Run model evaluation"
-            echo "  s5-train     - Run model training"
-            echo "  s5-info      - Show setup instructions"
+            echo "  s5-download-data  - Download datasets and checkpoints"
+            echo "  s5-evaluate       - Run model evaluation"
+            echo "  s5-train          - Run model training"
+            echo "  s5-info           - Show setup instructions"
             echo ""
             echo "Run 's5-info' for detailed usage instructions"
             echo "========================================="
