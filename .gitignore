@@ -1,0 +1,63 @@
+# Nix
+result
+result-*
+.direnv/
+flake.lock
+.nix-*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+
+# Virtual environments
+venv/
+ENV/
+env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Data and checkpoints (large files)
+*.ckpt
+*.pth
+*.pt
+*.tar
+*.h5
+*.hdf5
+datasets/
+data/
+checkpoints/
+
+# Logs
+*.log
+wandb/
+lightning_logs/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code
+.claude/
